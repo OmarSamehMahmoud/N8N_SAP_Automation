@@ -1,14 +1,31 @@
 # SAP AI Operations Hub
 
-Local-first n8n automation for SAP Product Master and BOM operations, using Excel intake, Ollama AI assistance, validation, and human approval.
+Local-first n8n starter for SAP Product Master and BOM operations using Excel intake, local Ollama AI review, deterministic validation, human approval, and SAP OData execution scaffolding.
 
-See `docs/` for setup and `workflows/` for importable n8n workflows. Configure SAP OData details before enabling write operations.
+## Repository contents
 
+- `workflows/01_product_master_intake.json` — Product Master Excel intake, validation, and local AI review.
+- `workflows/02_bom_intake.json` — BOM Excel intake, validation, and local AI review.
+- `workflows/03_approved_sap_odata_execution.json` — separate SAP write workflow with an explicit approval gate.
+- `samples/` — CSV starter templates for Product Master and BOM.
+- `config/.env.example` — environment variable template.
+- `docs/SETUP_AND_OPERATIONS.md` — installation, import, testing, SAP configuration, and safety notes.
 
-## Starter package
+## Quick start
 
-Download the importable starter bundle from the project conversation artifact `SAP_AI_Operations_Hub.zip`. It contains three inactive n8n workflows (Product Master intake, BOM intake, and gated SAP OData execution), Excel templates, environment-variable template, and setup documentation.
+1. Install and start local n8n.
+2. Install Ollama and pull a lightweight model:
+   `ollama pull qwen2.5:3b`
+3. Import the three JSON files from `workflows/` using **Workflows → Import from File**.
+4. Open the CSV templates in Excel and save them as `.xlsx` files before upload.
+5. Configure the n8n process environment and test the preview workflows first.
 
-## Important integration boundary
+See [Setup and Operations](docs/SETUP_AND_OPERATIONS.md) for complete instructions.
 
-The SAP system/version and OData metadata have not yet been identified. The execution workflow is a generic scaffold and must remain inactive until SAP IT confirms the service root, `$metadata`, entity sets, payload fields, CSRF/session requirements, and test credentials. Intake workflows only generate a preview; they do not write to SAP.
+## Important SAP integration boundary
+
+**The SAP system/version and OData metadata have not yet been identified.** The execution workflow is a generic scaffold, not a production-ready SAP adapter. Keep it inactive until SAP IT confirms the service root, `$metadata`, entity sets, payload fields, authentication, CSRF/session requirements, and test credentials.
+
+The intake workflows only generate previews; they do not write to SAP. The execution workflow requires an approved payload, but production deployment still needs authenticated webhooks, server-side approver authorization, persistent audit/approval records, idempotency, correct CSRF/session handling, and SAP-specific field mapping.
+
+Never commit SAP passwords, tokens, or other secrets.
