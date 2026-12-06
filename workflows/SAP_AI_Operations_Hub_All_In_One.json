@@ -1,0 +1,557 @@
+{
+  "name": "SAP AI Operations Hub - All Workflows in One Canvas",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sap-ai/products/preview",
+        "responseMode": "responseNode",
+        "options": {
+          "binaryPropertyName": "data"
+        }
+      },
+      "id": "pm-excel-upload",
+      "name": "Product Master - Excel Upload",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "sap-ai-products-preview"
+    },
+    {
+      "parameters": {
+        "operation": "xlsx",
+        "binaryPropertyName": "data",
+        "options": {
+          "headerRow": true
+        }
+      },
+      "id": "pm-extract-excel-rows",
+      "name": "Product Master - Extract Excel Rows",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const rows = $input.all().map(i => i.json);\nif (!rows.length) throw new Error('No rows found in uploaded Excel file.');\nconst required = ['Material','Description','MaterialType','BaseUnit'];\nconst normalized = rows.map((r, idx) => ({ row: idx + 2, material: String(r.Material ?? '').trim(), description: String(r.Description ?? '').trim(), materialType: String(r.MaterialType ?? '').trim(), baseUnit: String(r.BaseUnit ?? '').trim(), materialGroup: String(r.MaterialGroup ?? '').trim() }));\nconst errors = normalized.flatMap(r => required.filter(k => !String(({Material:r.material,Description:r.description,MaterialType:r.materialType,BaseUnit:r.baseUnit})[k] ?? '').trim()).map(k => `Row ${r.row}: missing ${k}`));\nconst duplicates = normalized.map(x=>x.material).filter((v,i,a)=>v && a.indexOf(v)!==i);\nif (duplicates.length) errors.push('Duplicate material identifiers in file: '+[...new Set(duplicates)].join(', '));\nreturn [{json:{kind:'PRODUCT_MASTER',records:normalized,validation:{valid:errors.length===0,errors},instruction:'Review and map these product master records. Do not invent SAP identifiers or values.'}}];"
+      },
+      "id": "pm-normalize-and-validate",
+      "name": "Product Master - Normalize and Validate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const x=$input.first().json;\nreturn [{json:{...x,prompt:`You are an SAP master-data assistant. Analyze the following ${x.kind} rows. Identify inconsistencies, missing business information, suspicious units/quantities, and recommended checks. Never invent data. Return ONLY valid JSON with keys: summary (string), findings (array of strings), questions (array of strings), confidence (number 0..1). Input: ${JSON.stringify(x.records)}. Existing validation: ${JSON.stringify(x.validation)}`}}];"
+      },
+      "id": "pm-build-ai-prompt",
+      "name": "Product Master - Build AI Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:11434/api/chat",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { model: $env.OLLAMA_MODEL || 'qwen2.5:3b', stream: false, format: 'json', messages: [{ role: 'user', content: $json.prompt }] } }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "pm-ollama-review",
+      "name": "Product Master - Ollama Review",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const original=$('Build AI Prompt').first().json;\nconst raw=$input.first().json?.message?.content ?? '';\nlet aiReview={summary:'AI review unavailable or returned invalid JSON.',findings:[],questions:[],confidence:0};\ntry { aiReview=JSON.parse(raw); } catch(e) { aiReview.parseError=String(e); aiReview.raw=raw; }\nreturn [{json:{status: original.validation.valid ? 'READY_FOR_HUMAN_APPROVAL' : 'REJECTED_BY_VALIDATION',kind:original.kind,records:original.records,validation:original.validation,aiReview,approvalRequired:true,writeToSap:false,approvalInstructions:'Review this response. Only after approval, submit the approved payload to the SAP execution workflow. This preview workflow never writes to SAP.'}}];"
+      },
+      "id": "pm-prepare-approval-preview",
+      "name": "Product Master - Prepare Approval Preview",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "pm-return-preview",
+      "name": "Product Master - Return Preview",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1450,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sap-ai/bom/preview",
+        "responseMode": "responseNode",
+        "options": {
+          "binaryPropertyName": "data"
+        }
+      },
+      "id": "bom-excel-upload",
+      "name": "BOM - Excel Upload",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        500
+      ],
+      "webhookId": "sap-ai-bom-preview"
+    },
+    {
+      "parameters": {
+        "operation": "xlsx",
+        "binaryPropertyName": "data",
+        "options": {
+          "headerRow": true
+        }
+      },
+      "id": "bom-extract-excel-rows",
+      "name": "BOM - Extract Excel Rows",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        240,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const rows = $input.all().map(i => i.json);\nif (!rows.length) throw new Error('No rows found in uploaded Excel file.');\nconst required = ['ParentMaterial','ComponentMaterial','Quantity','Unit'];\nconst normalized = rows.map((r, idx) => ({ row: idx + 2, parentMaterial: String(r.ParentMaterial ?? '').trim(), componentMaterial: String(r.ComponentMaterial ?? '').trim(), quantity: Number(r.Quantity), unit: String(r.Unit ?? '').trim(), itemNumber: String(r.ItemNumber ?? '').trim() }));\nconst errors = normalized.flatMap(r => [!r.parentMaterial && `Row ${r.row}: missing ParentMaterial`, !r.componentMaterial && `Row ${r.row}: missing ComponentMaterial`, !(r.quantity > 0) && `Row ${r.row}: Quantity must be > 0`, !r.unit && `Row ${r.row}: missing Unit`].filter(Boolean));\nreturn [{json:{kind:'BOM',records:normalized,validation:{valid:errors.length===0,errors},instruction:'Review this BOM structure. Do not invent SAP identifiers or values.'}}];"
+      },
+      "id": "bom-normalize-and-validate",
+      "name": "BOM - Normalize and Validate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const x=$input.first().json;\nreturn [{json:{...x,prompt:`You are an SAP master-data assistant. Analyze the following ${x.kind} rows. Identify inconsistencies, missing business information, suspicious units/quantities, and recommended checks. Never invent data. Return ONLY valid JSON with keys: summary (string), findings (array of strings), questions (array of strings), confidence (number 0..1). Input: ${JSON.stringify(x.records)}. Existing validation: ${JSON.stringify(x.validation)}`}}];"
+      },
+      "id": "bom-build-ai-prompt",
+      "name": "BOM - Build AI Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:11434/api/chat",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { model: $env.OLLAMA_MODEL || 'qwen2.5:3b', stream: false, format: 'json', messages: [{ role: 'user', content: $json.prompt }] } }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "bom-ollama-review",
+      "name": "BOM - Ollama Review",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        960,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const original=$('Build AI Prompt').first().json;\nconst raw=$input.first().json?.message?.content ?? '';\nlet aiReview={summary:'AI review unavailable or returned invalid JSON.',findings:[],questions:[],confidence:0};\ntry { aiReview=JSON.parse(raw); } catch(e) { aiReview.parseError=String(e); aiReview.raw=raw; }\nreturn [{json:{status: original.validation.valid ? 'READY_FOR_HUMAN_APPROVAL' : 'REJECTED_BY_VALIDATION',kind:original.kind,records:original.records,validation:original.validation,aiReview,approvalRequired:true,writeToSap:false,approvalInstructions:'Review this response. Only after approval, submit the approved payload to the SAP execution workflow. This preview workflow never writes to SAP.'}}];"
+      },
+      "id": "bom-prepare-approval-preview",
+      "name": "BOM - Prepare Approval Preview",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "bom-return-preview",
+      "name": "BOM - Return Preview",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1450,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sap-ai/execute-approved",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "sap-approved-payload-webhook",
+      "name": "SAP Execution - Approved Payload Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        1000
+      ],
+      "webhookId": "sap-ai-execute-approved"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const p=$input.first().json;\nif (p.approved !== true) throw new Error('Blocked: approved must be true.');\nif (!['PRODUCT_MASTER','BOM'].includes(p.kind)) throw new Error('Unsupported kind.');\nif (!Array.isArray(p.records) || !p.records.length) throw new Error('No records supplied.');\nif (p.validation?.valid !== true) throw new Error('Blocked: validation.valid must be true.');\nif (!p.approver || !String(p.approver).trim()) throw new Error('Blocked: approver identity is required.');\nreturn [{json:{...p,approvedAt:new Date().toISOString()}}];"
+      },
+      "id": "sap-approval-and-safety-gate",
+      "name": "SAP Execution - Approval and Safety Gate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        250,
+        1000
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const p=$input.first().json;\nconst base=String($env.SAP_ODATA_BASE_URL||'').replace(/\\/$/,'');\nif (!base) throw new Error('Set SAP_ODATA_BASE_URL in the n8n process environment.');\nconst entity=p.kind==='PRODUCT_MASTER' ? $env.SAP_PRODUCT_ENTITY_SET : $env.SAP_BOM_ENTITY_SET;\nif (!entity) throw new Error('Set the matching SAP entity set after confirming the installed SAP OData service metadata.');\nreturn p.records.map((r,i)=>({json:{kind:p.kind,index:i+1,record:r,url:base+'/'+entity,approver:p.approver,approvedAt:p.approvedAt}}));"
+      },
+      "id": "sap-build-sap-odata-request",
+      "name": "SAP Execution - Build SAP OData Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        510,
+        1000
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-CSRF-Token",
+              "value": "={{ $env.SAP_CSRF_TOKEN || '' }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.record }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "sap-sap-odata-create",
+      "name": "SAP Execution - SAP OData Create",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        780,
+        1000
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const results=$input.all().map((i,idx)=>({index:idx+1,status:i.json.statusCode>=200&&i.json.statusCode<300?'SUCCESS':'FAILED',statusCode:i.json.statusCode??null,response:i.json.body??i.json}));\nreturn [{json:{kind:'SAP_WRITE_RESULT',results,successCount:results.filter(x=>x.status==='SUCCESS').length,failureCount:results.filter(x=>x.status==='FAILED').length,note:'Review SAP response and reconcile failed records. This workflow requires configured SAP Basic Auth credentials and verified OData entity sets.'}}];"
+      },
+      "id": "sap-execution-summary",
+      "name": "SAP Execution - Execution Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1050,
+        1000
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "sap-return-execution-result",
+      "name": "SAP Execution - Return Execution Result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1320,
+        1000
+      ]
+    }
+  ],
+  "connections": {
+    "Product Master - Excel Upload": {
+      "main": [
+        [
+          {
+            "node": "Product Master - Extract Excel Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Product Master - Extract Excel Rows": {
+      "main": [
+        [
+          {
+            "node": "Product Master - Normalize and Validate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Product Master - Normalize and Validate": {
+      "main": [
+        [
+          {
+            "node": "Product Master - Build AI Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Product Master - Build AI Prompt": {
+      "main": [
+        [
+          {
+            "node": "Product Master - Ollama Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Product Master - Ollama Review": {
+      "main": [
+        [
+          {
+            "node": "Product Master - Prepare Approval Preview",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Product Master - Prepare Approval Preview": {
+      "main": [
+        [
+          {
+            "node": "Product Master - Return Preview",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BOM - Excel Upload": {
+      "main": [
+        [
+          {
+            "node": "BOM - Extract Excel Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BOM - Extract Excel Rows": {
+      "main": [
+        [
+          {
+            "node": "BOM - Normalize and Validate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BOM - Normalize and Validate": {
+      "main": [
+        [
+          {
+            "node": "BOM - Build AI Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BOM - Build AI Prompt": {
+      "main": [
+        [
+          {
+            "node": "BOM - Ollama Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BOM - Ollama Review": {
+      "main": [
+        [
+          {
+            "node": "BOM - Prepare Approval Preview",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BOM - Prepare Approval Preview": {
+      "main": [
+        [
+          {
+            "node": "BOM - Return Preview",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SAP Execution - Approved Payload Webhook": {
+      "main": [
+        [
+          {
+            "node": "SAP Execution - Approval and Safety Gate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SAP Execution - Approval and Safety Gate": {
+      "main": [
+        [
+          {
+            "node": "SAP Execution - Build SAP OData Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SAP Execution - Build SAP OData Request": {
+      "main": [
+        [
+          {
+            "node": "SAP Execution - SAP OData Create",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SAP Execution - SAP OData Create": {
+      "main": [
+        [
+          {
+            "node": "SAP Execution - Execution Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SAP Execution - Execution Summary": {
+      "main": [
+        [
+          {
+            "node": "SAP Execution - Return Execution Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true
+  },
+  "versionId": "sap-ai-all-in-one-v1",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
