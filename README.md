@@ -6,7 +6,8 @@ Local-first n8n starter for SAP Product Master and BOM operations using Excel in
 
 - `workflows/01_product_master_intake.json` — Product Master Excel intake, validation, and local AI review.
 - `workflows/02_bom_intake.json` — BOM Excel intake, validation, and local AI review.
-- `workflows/03_approved_sap_odata_execution.json` — separate SAP write workflow with an explicit approval gate.
+- `workflows/SAP_AI_Operations_Hub_All_In_One.json` — **all three processes combined into one n8n canvas** (20 nodes, three independent webhook entry points).
+- `workflows/03_approved_sap_odata_execution.json` — standalone SAP write workflow with an explicit approval gate.
 - `samples/` — CSV starter templates for Product Master and BOM.
 - `config/.env.example` — environment variable template.
 - `docs/SETUP_AND_OPERATIONS.md` — installation, import, testing, SAP configuration, and safety notes.
