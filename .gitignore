@@ -1,0 +1,4 @@
+.env
+*.log
+.n8n/
+__pycache__/
